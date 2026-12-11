@@ -16,6 +16,8 @@ CI_HOME="${CI_HOME:-/opt/ci-cache/datasophon}"
 DEPLOY_DIR="${DEPLOY_DIR:-/home/fireflyer/ddh/datasophon-manager-3.0-SNAPSHOT}"
 RELEASES="${RELEASES:-/home/fireflyer/ddh/releases}"
 REF="${1:-main}"
+# ATTACH=1 时不触发新构建，直接使用最近一次成功构建的产物（回滚/重部署场景）
+ATTACH="${ATTACH:-0}"
 FINGERPRINT="${2:-$(git -C "$CI_HOME/src" rev-parse --short HEAD 2>/dev/null || date +%Y%m%d%H%M%S)}"
 
 log() { echo "[$(date '+%F %T')] $*"; }
@@ -44,11 +46,23 @@ log "jenkins ok (user=$who)"
 PREV=$(curl -s -m 10 -b "$JAR" "$JENKINS_URL/job/$JOB/api/json?tree=lastBuild%5Bnumber%5D" \
   | sed -n 's/.*"number":\([0-9][0-9]*\).*/\1/p')
 PREV=${PREV:-0}
-log "trigger $JOB (prev=#$PREV ref=$REF fingerprint=$FINGERPRINT)"
-curl -s -m 15 -o /dev/null -b "$JAR" -c "$JAR" -H "Jenkins-Crumb: $C" -X POST \
-  "$JENKINS_URL/job/$JOB/buildWithParameters?SOURCE_REF=$(printf %s "$REF" | sed 's/ /%20/g')&FINGERPRINT=$FINGERPRINT"
+
+if [ "$ATTACH" = "1" ]; then
+  log "ATTACH=1: 复用最近一次构建（不触发新构建）"
+  json=$(curl -s -m 10 -b "$JAR" "$JENKINS_URL/job/$JOB/api/json?tree=lastBuild%5Bnumber,building,result%5D")
+  num=$(echo "$json" | sed -n 's/.*"number":\([0-9][0-9]*\).*/\1/p')
+  result=$(echo "$json" | sed -n 's/.*"result":"\([A-Z]*\)".*/\1/p')
+  [ "$result" = "SUCCESS" ] || die "last build #$num is not SUCCESS ($result)"
+  log "attach build #$num"
+fi
+if [ "$ATTACH" != "1" ]; then
+  log "trigger $JOB (prev=#$PREV ref=$REF fingerprint=$FINGERPRINT)"
+  curl -s -m 15 -o /dev/null -b "$JAR" -c "$JAR" -H "Jenkins-Crumb: $C" -X POST \
+    "$JENKINS_URL/job/$JOB/buildWithParameters?SOURCE_REF=$(printf %s "$REF" | sed 's/ /%20/g')&FINGERPRINT=$FINGERPRINT"
+fi
 
 # S2 等待构建结束（轮询到 number 前进且 !building）
+if [ "$ATTACH" != "1" ]; then
 log "waiting for build ..."
 while :; do
   sleep 15
@@ -68,6 +82,7 @@ if [ "$result" != "SUCCESS" ]; then
   exit 1
 fi
 log "build #$num SUCCESS"
+fi
 
 # S3 取产物 + 校验 sha256
 BUILD_INFO="$CI_HOME/artifacts/BUILD_INFO.txt"
@@ -101,8 +116,12 @@ check_http() { # url expected label
 
 fail=0
 check_http "http://127.0.0.1:${PORT}/ddh/" 200 "UI /ddh/" || fail=1
-GRPC=$(ss -lnt 2>/dev/null | awk '$4 ~ /:18081$/ {print $4; exit}')
-if [ -n "$GRPC" ]; then log "  [ OK ] gRPC 18081 listening"; else log "  [FAIL] gRPC 18081 not listening"; fail=1; fi
+SS_OUT=$(ss -lnt 2>/dev/null || true)
+if printf '%s\n' "$SS_OUT" | grep -q ':18081'; then
+  log "  [ OK ] gRPC 18081 listening"
+else
+  log "  [FAIL] gRPC 18081 not listening"; fail=1
+fi
 
 # 登录链路（admin 口令沿用库内账号）
 LOGIN_CODE=$(curl -s -o /dev/null -m 10 -w '%{http_code}' -X POST "http://127.0.0.1:${PORT}/ddh/api/login" \
