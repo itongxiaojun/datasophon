@@ -24,6 +24,7 @@ Jenkins 任务、部署脚本与工具链准备脚本。整体按
 | `scripts/ddh-release.sh` | 主机侧一键发布：提交构建（带 `FINGERPRINT`）→ 等待 → 失败打印 console 尾部 → 校验 sha256 → 部署 → 冒烟 |
 | `scripts/ds-deploy.sh` | 解包 assembly tar.gz 到部署目录（保留 `conf/api.local.properties`）并重启 Master |
 | `scripts/setup-ci-tools.sh` | 准备无外网/镜像拉取慢时的构建工具链（Maven、Go、m2/gopath 硬链接缓存） |
+| `../terraform/` | Terraform 编排：S0 环境断言 → S1 脚本同步 → S2 提交构建并校验产物 → S3 部署 + 冒烟，一条 `terraform apply` 交付 |
 
 ## 3. 任务参数
 

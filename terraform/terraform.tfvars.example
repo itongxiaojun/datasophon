@@ -1,0 +1,9 @@
+# 复制为 terraform.tfvars 后按需修改
+ssh_host        = "fireflyer@192.168.100.103"
+remote_dir      = "/home/fireflyer/ddh"
+jenkins_url     = "http://192.168.100.103:8089"
+nexus_url       = "http://192.168.100.103:8081"
+source_ref      = "main"
+source_revision = ""      # 建议显式传 commit：-var source_revision=$(git rev-parse --short HEAD)
+ui_port         = 8084
+deploy_dir      = "/home/fireflyer/ddh/datasophon-manager-3.0-SNAPSHOT"

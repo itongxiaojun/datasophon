@@ -78,3 +78,10 @@ datasophon-api/src/main/resources/application-bjsy.yml
 
 # wayfinder 地图与过程产物（本地，不入库）
 .scratch/
+
+# Terraform
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/crash.log
+terraform/terraform.tfvars

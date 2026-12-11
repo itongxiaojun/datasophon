@@ -97,6 +97,13 @@ SHA_ACTUAL=$(sha256sum "$ART" | awk '{print $1}')
 log "artifact ok: $ART ($(du -h "$ART" | cut -f1), rev=$REV)"
 
 mkdir -p "$RELEASES/$num"
+echo "$ART" > "$RELEASES/$num/artifact.path"
+
+# BUILD_ONLY=1：只编译/发布并校验产物，供 Terraform 的 build 阶段使用
+if [ "${BUILD_ONLY:-0}" = "1" ]; then
+  log "BUILD_ONLY: build #$num, artifact=$ART"
+  exit 0
+fi
 cp "$BUILD_INFO" "$RELEASES/$num/" 2>/dev/null || true
 echo "$SHA_ACTUAL" > "$RELEASES/$num/artifact.sha256"
 
