@@ -123,8 +123,14 @@ check_http() { # url expected label
 
 fail=0
 check_http "http://127.0.0.1:${PORT}/ddh/" 200 "UI /ddh/" || fail=1
-SS_OUT=$(ss -lnt 2>/dev/null || true)
-if printf '%s\n' "$SS_OUT" | grep -q ':18081'; then
+# gRPC 端口可能在 Web 起来后 1-2 秒才 bind，轮询最多 60s
+grpc_ok=0
+for _ in $(seq 1 30); do
+  SS_OUT=$(ss -lnt 2>/dev/null || true)
+  if printf '%s\n' "$SS_OUT" | grep -q ':18081'; then grpc_ok=1; break; fi
+  sleep 2
+done
+if [ "$grpc_ok" = "1" ]; then
   log "  [ OK ] gRPC 18081 listening"
 else
   log "  [FAIL] gRPC 18081 not listening"; fail=1
