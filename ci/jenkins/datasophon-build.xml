@@ -251,10 +251,16 @@ INFO
           docker run --rm \
             -v "$SRC:/src" \
             -v "$M2_HOST:/root/.m2" \
+            -v "$GO_HOST:/root/go" \
+            -v "$GOCACHE:/root/.cache/go-build" \
+            -v /usr/local/go:/usr/local/go:ro \
             -v "$CI_HOME/npm-cache:/root/.npm" \
             -v "$CI_HOME/maven-settings.xml:/ci/settings.xml:ro" \
             -w /src \
             -e MAVEN_OPTS="-Xmx2g" \
+            -e PATH="/usr/local/go/bin:/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+            -e npm_config_registry="$NPM_REGISTRY" \
+            -e GOFLAGS="-buildvcs=false" \
             "$MAVEN_IMAGE" bash -lc \
             "mvn -B -s /ci/settings.xml -Dmaven.repo.local=/root/.m2/repository -Dmaven.legacyLocalRepo=true deploy -DskipTests -DaltDeploymentRepository=nexus::$NEXUS_URL/repository/maven-snapshots"
 
@@ -267,10 +273,16 @@ INFO
             case "$code" in 20*) ;; *) echo "FATAL: upload $name failed"; exit 1;; esac
           done
 
-          # 断言：Nexus 能查回该资产
-          curl -s -u "$NEXUS_USER:$NEXUS_PASS" \
-            "$NEXUS_URL/service/rest/v1/search/assets?repository=raw&name=/datasophon/3.0-SNAPSHOT/$(basename "$OUT")" \
-            | grep -q '"downloadUrl"'
+          # 断言：Nexus 侧可直接取回该资产（HEAD 校验，避免 search 索引延迟导致误判）
+          code=""
+          for i in 1 2 3 4 5; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -I -u "$NEXUS_USER:$NEXUS_PASS" \
+              "$NEXUS_URL/repository/raw/datasophon/3.0-SNAPSHOT/$(basename "$OUT")")
+            [ "$code" = "200" ] && break
+            echo "verify attempt $i -> HTTP $code, retry in 3s"; sleep 3
+          done
+          echo "nexus raw HEAD -> HTTP $code"
+          test "$code" = "200"
           echo "nexus raw asset verified"
         '''
       }
