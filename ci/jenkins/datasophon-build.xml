@@ -1,0 +1,306 @@
+<?xml version='1.1' encoding='UTF-8'?>
+<flow-definition plugin="workflow-job">
+  <actions/>
+  <description>DataSophon 3.0 编译流水线（按《从编译到部署的方法论》组织）：S1 取源码(sparse+blobless) → S2 配置归一(Nexus 依赖本地化) → S3 编译(JDK21+Go21+Node) → S4 发布 Nexus(maven-snapshots + raw) → S5 归档。每阶段带硬断言，构建号/指纹/commit/产物 sha256 写入 BUILD_INFO 供部署与回滚追溯。</description>
+  <keepDependencies>false</keepDependencies>
+  <properties>
+    <hudson.model.ParametersDefinitionProperty>
+      <parameterDefinitions>
+        <hudson.model.StringParameterDefinition>
+          <name>FINGERPRINT</name>
+          <description>构建指纹（追溯用；由部署脚本传入 git sha 或 manual）</description>
+          <defaultValue>manual</defaultValue>
+          <trim>false</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>SOURCE_URL</name>
+          <description>源码仓库</description>
+          <defaultValue>https://github.com/itongxiaojun/datasophon.git</defaultValue>
+          <trim>false</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>SOURCE_REF</name>
+          <description>分支 / tag / commit</description>
+          <defaultValue>main</defaultValue>
+          <trim>false</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>CI_HOME</name>
+          <description>CI 工作目录（Jenkins 容器 /opt/ci-cache 挂载，宿主同路径）</description>
+          <defaultValue>/opt/ci-cache/datasophon</defaultValue>
+          <trim>false</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>NPM_REGISTRY</name>
+          <description>前端 registry（默认走 Nexus npm-group，内含 npmmirror/huawei/tencent 代理）</description>
+          <defaultValue>https://registry.npmmirror.com</defaultValue>
+          <trim>false</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>NEXUS_USER</name>
+          <description>Nexus 用户名</description>
+          <defaultValue>admin</defaultValue>
+          <trim>false</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.StringParameterDefinition>
+          <name>NEXUS_PASS</name>
+          <description>Nexus 密码</description>
+          <defaultValue>admin123</defaultValue>
+          <trim>false</trim>
+        </hudson.model.StringParameterDefinition>
+        <hudson.model.BooleanParameterDefinition>
+          <name>FORCE_REBUILD</name>
+          <description>强制全量重建（清 node_modules 与 target）</description>
+          <defaultValue>false</defaultValue>
+        </hudson.model.BooleanParameterDefinition>
+      </parameterDefinitions>
+    </hudson.model.ParametersDefinitionProperty>
+    <org.jenkinsci.plugins.workflow.job.properties.DisableConcurrentBuildsJobProperty>
+      <abortPrevious>true</abortPrevious>
+    </org.jenkinsci.plugins.workflow.job.properties.DisableConcurrentBuildsJobProperty>
+    <jenkins.model.BuildDiscarderProperty>
+      <strategy class="hudson.tasks.LogRotator">
+        <daysToKeep>-1</daysToKeep>
+        <numToKeep>10</numToKeep>
+        <artifactDaysToKeep>-1</artifactDaysToKeep>
+        <artifactNumToKeep>10</artifactNumToKeep>
+        <removeLastBuild>false</removeLastBuild>
+      </strategy>
+    </jenkins.model.BuildDiscarderProperty>
+  </properties>
+  <definition class="org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition" plugin="workflow-cps">
+    <script><![CDATA[
+pipeline {
+  agent any
+
+  options {
+    timestamps()
+    timeout(time: 120, unit: 'MINUTES')
+    buildDiscarder(logRotator(numToKeepStr: '10'))
+    disableConcurrentBuilds(abortPrevious: true)
+  }
+
+  parameters {
+    string(name: 'FINGERPRINT', defaultValue: 'manual', description: '构建指纹（追溯用）')
+    string(name: 'SOURCE_URL', defaultValue: 'https://github.com/itongxiaojun/datasophon.git', description: '源码仓库')
+    string(name: 'SOURCE_REF', defaultValue: 'main', description: '分支 / tag / commit')
+    string(name: 'CI_HOME', defaultValue: '/opt/ci-cache/datasophon', description: 'CI 工作目录（宿主同路径）')
+    string(name: 'NPM_REGISTRY', defaultValue: 'https://registry.npmmirror.com', description: '前端 registry（默认 npmmirror；如需完全走 Nexus 可填 http://192.168.100.103:8081/repository/npm-group/）')
+    string(name: 'NEXUS_USER', defaultValue: 'admin', description: 'Nexus 用户名')
+    string(name: 'NEXUS_PASS', defaultValue: 'admin123', description: 'Nexus 密码')
+    booleanParam(name: 'FORCE_REBUILD', defaultValue: false, description: '强制全量重建')
+  }
+
+  environment {
+    MAVEN_IMAGE = 'maven:3.9-eclipse-temurin-21'
+    NEXUS_URL   = 'http://192.168.100.103:8081'
+    M2_HOST     = '/opt/ci-cache/m2'
+    GO_HOST     = '/opt/ci-cache/gopath'
+    GOCACHE     = '/opt/ci-cache/gocache'
+  }
+
+  stages {
+    stage('S1 取源码（sparse + blobless）') {
+      steps {
+        sh '''#!/bin/bash -ex
+          mkdir -p "$CI_HOME"
+          SRC="$CI_HOME/src"
+          git config --global --add safe.directory "$SRC" || true
+
+          if [ ! -d "$SRC/.git" ]; then
+            rm -rf "$SRC"
+            git clone --filter=blob:none --depth 1 --no-checkout --branch "$SOURCE_REF" "$SOURCE_URL" "$SRC"
+            cd "$SRC"
+            git sparse-checkout init --no-cone
+            cat > .git/info/sparse-checkout <<'SPARSE'
+/pom.xml
+/lombok.config
+/style/
+/conf/
+/bin/
+/datasophon-common/
+/datasophon-grpc-api/
+/datasophon-worker/
+/datasophon-cli-go/
+/datasophon-ui-v2/
+/datasophon-api/
+/datasophon-k8s-agent/
+/datasophon-assembly/
+SPARSE
+            git checkout -f "$SOURCE_REF"
+          else
+            cd "$SRC"
+            git remote set-url origin "$SOURCE_URL"
+            git fetch --depth 1 origin "$SOURCE_REF"
+            git checkout -f FETCH_HEAD
+          fi
+
+          # 断言：父 POM + 8 个模块 + checkstyle 配置必须齐全
+          test -f "$SRC/pom.xml"
+          for m in datasophon-common datasophon-grpc-api datasophon-worker datasophon-cli-go \
+                   datasophon-ui-v2 datasophon-api datasophon-k8s-agent datasophon-assembly; do
+            test -d "$SRC/$m" || { echo "FATAL: module $m missing"; exit 1; }
+          done
+          test -f "$SRC/style/checkstyle.xml"
+
+          git -C "$SRC" rev-parse HEAD | tee "$CI_HOME/revision.txt"
+          echo "fingerprint=$FINGERPRINT  ref=$SOURCE_REF  size=$(du -sh "$SRC" | cut -f1)"
+        '''
+      }
+    }
+
+    stage('S2 配置归一（Nexus 依赖本地化）') {
+      steps {
+        sh '''#!/bin/bash -ex
+          # Maven → Nexus maven-public 组库；npm → Nexus npm-group 组库（P3 依赖本地化）
+          cat > "$CI_HOME/maven-settings.xml" <<SETTINGS
+<?xml version="1.0" encoding="UTF-8"?>
+<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0">
+  <mirrors>
+    <mirror>
+      <id>nexus-public</id>
+      <mirrorOf>central</mirrorOf>
+      <name>Nexus maven-public</name>
+      <url>$NEXUS_URL/repository/maven-public</url>
+    </mirror>
+  </mirrors>
+  <servers>
+    <server>
+      <id>nexus</id>
+      <username>$NEXUS_USER</username>
+      <password>$NEXUS_PASS</password>
+    </server>
+  </servers>
+</settings>
+SETTINGS
+
+          # 断言：settings 生效、Nexus 组库可访问
+          grep -q "maven-public" "$CI_HOME/maven-settings.xml"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -m 20 "$NEXUS_URL/repository/maven-public/org/apache/maven/maven-core/maven-metadata.xml")
+          echo "nexus maven-public HTTP $code"; test "$code" = "200"
+
+          mkdir -p "$M2_HOST" "$GO_HOST" "$GOCACHE" "$CI_HOME/artifacts" "$CI_HOME/npm-cache"
+        '''
+      }
+    }
+
+    stage('S3 编译（Maven/JDK21 + Go + Node）') {
+      steps {
+        sh '''#!/bin/bash -ex
+          SRC="$CI_HOME/src"
+          if [ "$FORCE_REBUILD" = "true" ]; then
+            rm -rf "$SRC/datasophon-ui-v2/node_modules"
+            echo "FORCE_REBUILD: node_modules cleaned"
+          fi
+
+          docker run --rm \
+            -v "$SRC:/src" \
+            -v "$M2_HOST:/root/.m2" \
+            -v "$GO_HOST:/root/go" \
+            -v "$GOCACHE:/root/.cache/go-build" \
+            -v /usr/local/go:/usr/local/go:ro \
+            -v "$CI_HOME/npm-cache:/root/.npm" \
+            -v "$CI_HOME/maven-settings.xml:/ci/settings.xml:ro" \
+            -w /src \
+            -e MAVEN_OPTS="-Xmx4g -Dfile.encoding=UTF-8" \
+            -e PATH="/usr/local/go/bin:/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+            -e npm_config_registry="$NPM_REGISTRY" \
+            -e GOFLAGS="-buildvcs=false" \
+            "$MAVEN_IMAGE" bash -lc \
+            "mvn -B -s /ci/settings.xml -Dmaven.repo.local=/root/.m2/repository -Dmaven.legacyLocalRepo=true clean package -DskipTests"
+
+          # 断言（P8）：模块 jar / 前端 dist / assembly 产物
+          njar=$(find "$SRC" -path "*/target/*.jar" ! -name "*.original" | wc -l)
+          echo "module jars: $njar"
+          test "$njar" -ge 8
+          test -f "$SRC/datasophon-ui-v2/dist/index.html"
+          TARBALL=$(ls -1 "$SRC"/datasophon-assembly/target/*.tar.gz | head -1)
+          test -f "$TARBALL"
+          size=$(stat -c %s "$TARBALL")
+          echo "assembly tarball: $TARBALL ($size bytes)"
+          test "$size" -gt 100000000
+        '''
+      }
+    }
+
+    stage('S4 发布 Nexus（maven-snapshots + raw）') {
+      steps {
+        sh '''#!/bin/bash -ex
+          SRC="$CI_HOME/src"
+          TARBALL=$(ls -1 "$SRC"/datasophon-assembly/target/*.tar.gz | head -1)
+          REV=$(cut -c1-12 "$CI_HOME/revision.txt")
+          STAMP=$(date +%Y%m%d-%H%M%S)
+          OUT="$CI_HOME/artifacts/datasophon-3.0-SNAPSHOT-${STAMP}-${REV}.tar.gz"
+          cp "$TARBALL" "$OUT"
+          sha256sum "$OUT" | awk '{print $1}' > "$OUT.sha256"
+
+          cat > "$CI_HOME/artifacts/BUILD_INFO.txt" <<INFO
+fingerprint=$FINGERPRINT
+jenkins_job=$JOB_NAME
+jenkins_build=$BUILD_NUMBER
+source_url=$SOURCE_URL
+source_ref=$SOURCE_REF
+revision=$REV
+tarball=$(basename "$OUT")
+sha256=$(cat "$OUT.sha256")
+built_at=$(date -Iseconds)
+INFO
+          cat "$CI_HOME/artifacts/BUILD_INFO.txt"
+
+          # 1) jar/pom → maven-snapshots
+          docker run --rm \
+            -v "$SRC:/src" \
+            -v "$M2_HOST:/root/.m2" \
+            -v "$CI_HOME/npm-cache:/root/.npm" \
+            -v "$CI_HOME/maven-settings.xml:/ci/settings.xml:ro" \
+            -w /src \
+            -e MAVEN_OPTS="-Xmx2g" \
+            "$MAVEN_IMAGE" bash -lc \
+            "mvn -B -s /ci/settings.xml -Dmaven.repo.local=/root/.m2/repository -Dmaven.legacyLocalRepo=true deploy -DskipTests -DaltDeploymentRepository=nexus::$NEXUS_URL/repository/maven-snapshots"
+
+          # 2) tar.gz + sha256 + BUILD_INFO → raw（带状态码断言）
+          for f in "$OUT" "$OUT.sha256" "$CI_HOME/artifacts/BUILD_INFO.txt"; do
+            name=$(basename "$f")
+            code=$(curl -s -o /dev/null -w '%{http_code}' -u "$NEXUS_USER:$NEXUS_PASS" --upload-file "$f" \
+              "$NEXUS_URL/repository/raw/datasophon/3.0-SNAPSHOT/$name")
+            echo "upload $name -> HTTP $code"
+            case "$code" in 20*) ;; *) echo "FATAL: upload $name failed"; exit 1;; esac
+          done
+
+          # 断言：Nexus 能查回该资产
+          curl -s -u "$NEXUS_USER:$NEXUS_PASS" \
+            "$NEXUS_URL/service/rest/v1/search/assets?repository=raw&name=/datasophon/3.0-SNAPSHOT/$(basename "$OUT")" \
+            | grep -q '"downloadUrl"'
+          echo "nexus raw asset verified"
+        '''
+      }
+    }
+
+    stage('S5 归档') {
+      steps {
+        sh '''#!/bin/bash -ex
+          mkdir -p "$WORKSPACE/artifacts"
+          cp "$CI_HOME/artifacts/"*.tar.gz "$WORKSPACE/artifacts/"
+          cp "$CI_HOME/artifacts/"*.sha256 "$CI_HOME/artifacts/BUILD_INFO.txt" "$WORKSPACE/artifacts/"
+          ls -lh "$WORKSPACE/artifacts"
+        '''
+      }
+    }
+  }
+
+  post {
+    success {
+      archiveArtifacts artifacts: 'artifacts/**', allowEmptyArchive: true
+      echo "BUILD OK: fingerprint=${FINGERPRINT}"
+    }
+    failure {
+      echo "BUILD FAILED: fingerprint=${FINGERPRINT}"
+    }
+  }
+}
+]]></script>
+    <sandbox>true</sandbox>
+  </definition>
+  <triggers/>
+  <disabled>false</disabled>
+</flow-definition>
