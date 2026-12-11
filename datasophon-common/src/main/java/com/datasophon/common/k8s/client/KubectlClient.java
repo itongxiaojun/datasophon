@@ -198,13 +198,14 @@ public class KubectlClient implements AutoCloseable {
 
     /** 获取所有命名空间下的 Pod。 */
     public K8sResourceList<K8sPod> getPodsAllNamespaces() throws KubectlException {
-        String jsonNode = executeToJson(Arrays.asList("get", "pods", "-A"), 30);
+        // 大集群（上万 Pod）序列化耗时可超过 30s，放宽到 120s，避免 dashboard 直接失败
+        String jsonNode = executeToJson(Arrays.asList("get", "pods", "-A"), 120);
         return parseResourceList(jsonNode, K8sPod.class);
     }
 
     /** 获取所有命名空间下的事件。 */
     public K8sResourceList<K8sEvent> getEventsAllNamespaces() throws KubectlException {
-        String jsonNode = executeToJson(Arrays.asList("get", "events", "-A", "--chunk-size=100"), 30);
+        String jsonNode = executeToJson(Arrays.asList("get", "events", "-A", "--chunk-size=100"), 120);
         return parseResourceList(jsonNode, K8sEvent.class);
     }
 
