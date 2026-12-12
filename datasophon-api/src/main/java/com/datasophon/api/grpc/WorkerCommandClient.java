@@ -69,6 +69,10 @@ import jakarta.annotation.PreDestroy;
 @Component
 public class WorkerCommandClient {
 
+    /** 安装/卸载类命令的 gRPC 超时（秒）。大包解压可达数分钟，默认 900s，可用 -Dddh.grpc.command.deadline 覆盖。 */
+    private static final long COMMAND_DEADLINE_SECONDS =
+            Long.getLong("ddh.grpc.command.deadline", 900L);
+
     private static final Logger log = LoggerFactory.getLogger(WorkerCommandClient.class);
 
     private final WorkerRegistry workerRegistry;
@@ -141,7 +145,7 @@ public class WorkerCommandClient {
                     .setConfigMapJson(configMapJson)
                     .build();
             return getStub(hostname)
-                    .withDeadlineAfter(180, TimeUnit.SECONDS)
+                    .withDeadlineAfter(COMMAND_DEADLINE_SECONDS, TimeUnit.SECONDS)
                     .installServiceRole(req);
         });
     }
@@ -165,7 +169,7 @@ public class WorkerCommandClient {
                     .setConfigMapJson(configMapJson)
                     .build();
             return getStub(hostname)
-                    .withDeadlineAfter(180, TimeUnit.SECONDS)
+                    .withDeadlineAfter(COMMAND_DEADLINE_SECONDS, TimeUnit.SECONDS)
                     .configureServiceRole(req);
         });
     }
@@ -173,28 +177,28 @@ public class WorkerCommandClient {
     /** 启动服务角色（对应 StartServiceActor）。 */
     public ExecResult startServiceRole(String hostname, ServiceRoleOperateCommand cmd) {
         return callWorker(hostname, "startServiceRole", () -> getStub(hostname)
-                .withDeadlineAfter(180, TimeUnit.SECONDS)
+                .withDeadlineAfter(COMMAND_DEADLINE_SECONDS, TimeUnit.SECONDS)
                 .startServiceRole(buildServiceRoleRequest(cmd)));
     }
 
     /** 停止服务角色（对应 StopServiceActor）。 */
     public ExecResult stopServiceRole(String hostname, ServiceRoleOperateCommand cmd) {
         return callWorker(hostname, "stopServiceRole", () -> getStub(hostname)
-                .withDeadlineAfter(180, TimeUnit.SECONDS)
+                .withDeadlineAfter(COMMAND_DEADLINE_SECONDS, TimeUnit.SECONDS)
                 .stopServiceRole(buildServiceRoleRequest(cmd)));
     }
 
     /** 重启服务角色（对应 RestartServiceActor）。 */
     public ExecResult restartServiceRole(String hostname, ServiceRoleOperateCommand cmd) {
         return callWorker(hostname, "restartServiceRole", () -> getStub(hostname)
-                .withDeadlineAfter(180, TimeUnit.SECONDS)
+                .withDeadlineAfter(COMMAND_DEADLINE_SECONDS, TimeUnit.SECONDS)
                 .restartServiceRole(buildServiceRoleRequest(cmd)));
     }
 
     /** 检查服务角色状态（对应 ServiceStatusActor）。 */
     public ExecResult serviceRoleStatus(String hostname, ServiceRoleOperateCommand cmd) {
         return callWorker(hostname, "serviceRoleStatus", () -> getStub(hostname)
-                .withDeadlineAfter(180, TimeUnit.SECONDS)
+                .withDeadlineAfter(COMMAND_DEADLINE_SECONDS, TimeUnit.SECONDS)
                 .serviceRoleStatus(buildServiceRoleRequest(cmd)));
     }
 
@@ -203,7 +207,7 @@ public class WorkerCommandClient {
     /** 创建 Unix 组（对应 UnixGroupActor create）。 */
     public ExecResult createUnixGroup(String hostname, CreateUnixGroupCommand cmd) {
         return callWorker(hostname, "createUnixGroup", () -> getStub(hostname)
-                .withDeadlineAfter(180, TimeUnit.SECONDS)
+                .withDeadlineAfter(COMMAND_DEADLINE_SECONDS, TimeUnit.SECONDS)
                 .createUnixGroup(UnixGroupRequest.newBuilder()
                         .setGroupName(nullToEmpty(cmd.getGroupName()))
                         .build()));
@@ -212,7 +216,7 @@ public class WorkerCommandClient {
     /** 删除 Unix 组（对应 UnixGroupActor delete）。 */
     public ExecResult deleteUnixGroup(String hostname, DelUnixGroupCommand cmd) {
         return callWorker(hostname, "deleteUnixGroup", () -> getStub(hostname)
-                .withDeadlineAfter(180, TimeUnit.SECONDS)
+                .withDeadlineAfter(COMMAND_DEADLINE_SECONDS, TimeUnit.SECONDS)
                 .deleteUnixGroup(UnixGroupRequest.newBuilder()
                         .setGroupName(nullToEmpty(cmd.getGroupName()))
                         .build()));
@@ -221,7 +225,7 @@ public class WorkerCommandClient {
     /** 创建 Unix 用户（对应 UnixUserActor create）。 */
     public ExecResult createUnixUser(String hostname, CreateUnixUserCommand cmd) {
         return callWorker(hostname, "createUnixUser", () -> getStub(hostname)
-                .withDeadlineAfter(180, TimeUnit.SECONDS)
+                .withDeadlineAfter(COMMAND_DEADLINE_SECONDS, TimeUnit.SECONDS)
                 .createUnixUser(UnixUserRequest.newBuilder()
                         .setUsername(nullToEmpty(cmd.getUsername()))
                         .setMainGroup(nullToEmpty(cmd.getMainGroup()))
@@ -232,7 +236,7 @@ public class WorkerCommandClient {
     /** 删除 Unix 用户（对应 UnixUserActor delete）。 */
     public ExecResult deleteUnixUser(String hostname, DelUnixUserCommand cmd) {
         return callWorker(hostname, "deleteUnixUser", () -> getStub(hostname)
-                .withDeadlineAfter(180, TimeUnit.SECONDS)
+                .withDeadlineAfter(COMMAND_DEADLINE_SECONDS, TimeUnit.SECONDS)
                 .deleteUnixUser(UnixUserRequest.newBuilder()
                         .setUsername(nullToEmpty(cmd.getUsername()))
                         .build()));
@@ -248,7 +252,7 @@ public class WorkerCommandClient {
                 reqBuilder.addAllLines(cmd.getLines());
             }
             return getStub(hostname)
-                    .withDeadlineAfter(180, TimeUnit.SECONDS)
+                    .withDeadlineAfter(COMMAND_DEADLINE_SECONDS, TimeUnit.SECONDS)
                     .operateFile(reqBuilder.build());
         });
     }

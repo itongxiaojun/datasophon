@@ -41,7 +41,8 @@ public final class GrpcConstants {
     public static final int MASTER_GRPC_PORT = 18081;
     
     /** Worker gRPC server 默认端口（WorkerCommandService）。 */
-    public static final int WORKER_GRPC_PORT = 18082;
+    // 默认 18082；部分环境该端口被 Spark HistoryServer 占用，可用 -Dddh.worker.grpc.port 覆盖
+    public static final int WORKER_GRPC_PORT = Integer.getInteger("ddh.worker.grpc.port", 18092);
     
     /**
      * Worker 心跳发送间隔（秒）。
