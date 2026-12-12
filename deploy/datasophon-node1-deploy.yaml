@@ -1,0 +1,35 @@
+app:
+  - name: DORIS
+    version: 4.1.3
+    deployType: physical
+    roles:
+      - name: DorisFE
+        deployHosts: [fireflyer-0003]
+      - name: DorisBE
+        deployHosts: [fireflyer-0003]
+  - name: NACOS
+    version: 3.2.2
+    deployType: physical
+    roles:
+      - name: NacosServer
+        deployHosts: [fireflyer-0003]
+  - name: VALKEY
+    version: 8.1.8
+    deployType: physical
+    roles:
+      - name: ValkeyMaster
+        deployHosts: [fireflyer-0003]
+      - name: ValkeyExporter
+        deployHosts: [fireflyer-0003]
+  - name: APISIX
+    version: 3.17.0
+    deployType: physical
+    roles:
+      - name: Apisix
+        deployHosts: [fireflyer-0003]
+  - name: GRAVITINO
+    version: 1.3.1-SNAPSHOT
+    deployType: physical
+    roles:
+      - name: GravitinoServer
+        deployHosts: [fireflyer-0003]
