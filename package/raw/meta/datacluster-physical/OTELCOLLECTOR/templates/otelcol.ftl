@@ -111,6 +111,8 @@ processors:
         action: upsert
 
 exporters:
+  file:
+    path: /data/install_datasophon/otelcollector/logs/otel_export.jsonl
 <#if (exporterMode!"s3") == "doris">
   doris:
     endpoint: ${dorisEndpoint}
@@ -176,21 +178,21 @@ service:
     metrics:
       receivers: [otlp, carbon, prometheus/self<#if (localScrapeJobsYaml!"")?has_content>, prometheus/local</#if>]
       processors: [memory_limiter, filter/drop_summary, batch]
-      exporters: [<#if (exporterMode!"s3") == "doris">doris<#else>awss3</#if>]
+      exporters: [<#if (exporterMode!"s3") == "doris">doris<#else>awss3</#if>, file]
     metrics/summary:
       receivers: [otlp, carbon, prometheus/self<#if (localScrapeJobsYaml!"")?has_content>, prometheus/local</#if>]
       processors: [memory_limiter, filter/keep_summary_only, filter/drop_empty_summary, filter/drop_zk_decaying_summary, batch]
-      exporters: [<#if (exporterMode!"s3") == "doris">doris/summary<#else>awss3</#if>]
+      exporters: [<#if (exporterMode!"s3") == "doris">doris/summary<#else>awss3</#if>, file]
     metrics/host:
       receivers: [host_metrics]
       processors: [memory_limiter, resource/host_metrics, batch]
-      exporters: [<#if (exporterMode!"s3") == "doris">doris<#else>awss3</#if>]
+      exporters: [<#if (exporterMode!"s3") == "doris">doris<#else>awss3</#if>, file]
     logs:
       receivers: [otlp]
       processors: [memory_limiter, batch]
-      exporters: [<#if (exporterMode!"s3") == "doris">doris<#else>awss3</#if>]
+      exporters: [<#if (exporterMode!"s3") == "doris">doris<#else>awss3</#if>, file]
     traces:
       receivers: [otlp]
       processors: [memory_limiter, batch]
-      exporters: [<#if (exporterMode!"s3") == "doris">doris<#else>awss3</#if>]
+      exporters: [<#if (exporterMode!"s3") == "doris">doris<#else>awss3</#if>, file]
 </#if>

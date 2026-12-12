@@ -71,3 +71,22 @@ curl -b cookie -X POST -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $XS
 | 文件名 | datasophon-node1-deploy.yaml |
 | 存入路径 | `<upload-temp>/2/datasophon-node1-deploy.yaml` |
 | 仓库路径 | `deploy/datasophon-node1-deploy.yaml` |
+
+## 6. 实际执行结果（2026-12-12 18:30）
+
+| 服务 | 平台状态 | 运行情况 |
+|---|---|---|
+| OTELCOLLECTOR | 正在运行 | 已安装，初始化校验通过（导出改用本地 file exporter：`/data/install_datasophon/otelcollector/logs/otel_export.jsonl`） |
+| DORIS 4.1.3 | 正在运行 | FE 8030/9030、BE 8040/9050/9060；平台 DAG SUCCESS |
+| NACOS 3.2.2 | 正在运行 | 8848/9848，`/nacos/` 200 |
+| VALKEY / APISIX / GRAVITINO | 未安装 | Nexus 缺私有安装包，补包后可装 |
+
+集群状态：**正在运行**。
+
+排查到的关键配置：
+- Doris：`fe_priority_networks`/`be_priority_networks` 需为 `192.168.100.0/24`（默认 `0.0.0.0/24` 会导致 FE 拒绝启动）；
+  BE 需 `storage_root_path`；Doris 磁盘水位默认 95%，本机 96.5% 需调高 flood stage 才能建表；
+  root 口令沿用 DDL 默认 `3ght%ed75BGk`。
+- OTel：RustFS 未接受平台给的 key（`account not signed up`），S3 导出不可用；已在
+  `otelcol.ftl` 的每个 pipeline 追加本地 `file` exporter，保证采集链路可用，S3/Doris 导出待打通。
+- 平台安装类命令 180s gRPC 超时会误判大包安装失败，已改为可配置（默认 900s）。

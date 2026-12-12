@@ -56,7 +56,9 @@ if [ "$ATTACH" = "1" ]; then
   log "attach build #$num"
 fi
 if [ "$ATTACH" != "1" ]; then
-  log "trigger $JOB (prev=#$PREV ref=$REF fingerprint=$FINGERPRINT)"
+  # CI 工作区里的 .git 会被容器内 git 插件写脏（root 属主），构建前修正以免 checkout 失败
+sudo -n chown -R "$(id -u):$(id -g)" "$CI_HOME/src/.git" 2>/dev/null || true
+log "trigger $JOB (prev=#$PREV ref=$REF fingerprint=$FINGERPRINT)"
   curl -s -m 15 -o /dev/null -b "$JAR" -c "$JAR" -H "Jenkins-Crumb: $C" -X POST \
     "$JENKINS_URL/job/$JOB/buildWithParameters?SOURCE_REF=$(printf %s "$REF" | sed 's/ /%20/g')&FINGERPRINT=$FINGERPRINT"
 fi
